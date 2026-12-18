@@ -100,7 +100,9 @@ class legod(object):
         print("检测参数getNewToken的值为：%s,token的值为%s"%(getNewToken,token))
         if not getNewToken and token != "null" and token != "":
             return True, token
-        token = loginView.get_account_token(userName=uname)
+        # 配置里 md5=1 时 password 已是摘要，网页密码框要明文，这种不填
+        plain = "" if str(self.md5) == "1" else (password or "")
+        token = loginView.get_account_token(userName=uname, password=plain)
         print("获取到的token为：%s"%token)
         if token == "null" or token == "":
             print("获取token失败，请在弹窗中登录后等待其自动关闭")

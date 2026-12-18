@@ -8,6 +8,7 @@ FilePath: \legod-auto-pause\loginView.py
 Description:
 """
 
+import json
 import webview
 from threading import Timer
 
@@ -22,19 +23,43 @@ def onload(window):
     print("loaded!!")
     
     window.run_js("""
-        const loginElements = document.getElementsByClassName("login");
-        const phoneLogin = Array.from(loginElements).find(el => el.checkVisibility());
-
-        if (phoneLogin) {
-            const formInputs = phoneLogin.getElementsByTagName("input");
-            const usernameInput = formInputs["mini_username"];
-
-            if (usernameInput && usernameInput.value === "") {
-                usernameInput.value = "%s";
-                alert("已自动填入配置中的用户名，请自行填写密码")
+        (function () {
+            if (window.__legodLoginFlow) return;
+            window.__legodLoginFlow = true;
+            const phoneNum = %s;
+            const password = %s;
+            function setInput(el, value) {
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+                setter.call(el, value);
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                el.dispatchEvent(new Event("change", { bubbles: true }));
             }
-        }
-        """%phoneNum)
+            const timer = setInterval(function () {
+                const promoClose = document.querySelector("button.panel-close");
+                if (promoClose && promoClose.offsetWidth) promoClose.click();
+                const pwd = document.querySelector('.login-modal input[type="password"]');
+                if (pwd) {
+                    const phone = document.querySelector('.login-modal input[placeholder="请输入手机号"]');
+                    if (phoneNum && phone && phone.value === "") setInput(phone, phoneNum);
+                    if (password && pwd.value === "") setInput(pwd, password);
+                    return;
+                }
+                const modal = document.querySelector(".login-modal");
+                if (modal) {
+                    const lock = Array.from(modal.querySelectorAll(".handle-bottom svg")).find(function (el) {
+                        return (el.outerHTML || "").indexOf("M15 8H9V7") !== -1;
+                    });
+                    if (lock) lock.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+                    return;
+                }
+                const avatar = document.querySelector("img.user-not");
+                if (avatar) {
+                    const clickable = avatar.closest(".cursor-pointer") || avatar;
+                    clickable.click();
+                }
+            }, 500);
+        })();
+        """ % (json.dumps(phoneNum), json.dumps(passwordValue)))
 
     # 开始检测 account_token
     Timer(2, detection, args=(window,)).start()
@@ -66,17 +91,20 @@ def detection(window):
         Timer(2, detection, args=(window,)).start()
 
 
-# 设置 Edge 的手机版 User-Agent
-user_agent = "Mozilla/5.0 (Linux; Android 10; SM-G973F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Mobile Safari/537.36 EdgA/110.0.1587.63"
+# 官网首页要桌面版，手机 UA 不会出现下载中心旁边的头像
+user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
 #  设置传入的用户名
 phoneNum = ""
+passwordValue = ""
 
 def get_account_token(userName,
-    url="https://www.leigod.com/m/mlogin.html?region_code=1&language=zh_CN&platform=2"
+    url="https://www.leigod.com/",
+    password=""
 ):
     """对外暴露的方法，用于启动 GUI 并获取 token"""
-    global phoneNum
-    phoneNum = userName
+    global phoneNum, passwordValue
+    phoneNum = userName or ""
+    passwordValue = password or ""
     window = webview.create_window("请进行登录操作" + url, url)
     window.events.loaded += onload
     # menu_items = [
