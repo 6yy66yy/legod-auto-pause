@@ -8,7 +8,6 @@
 # @Description: 托盘控制程序，依赖legod.py运行
 ###############
 
-from asyncio.windows_events import NULL
 import win32con, win32gui, win32api, win32event, winerror
 import legod
 from time import sleep
@@ -18,7 +17,8 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import sys
-from win11toast import toast
+import subprocess
+# from win11toast import toast
 
 #设置日志输出格式
 logLevel = logging.DEBUG if legod.isDebug else logging.ERROR
@@ -147,7 +147,11 @@ class TrayIcon(object):
         if id == 1023:
             logging.debug("尝试打开雷神")
             if(self.legod.lepath!=""):
-                os.system('start "" "'+self.legod.lepath+'"')
+                try:
+                    os.startfile(self.legod.lepath)
+                except Exception as e:
+                    logging.error("打开雷神失败:%s"%e)
+                    self.taskbar_msg("打开雷神失败",str(e))
             else:
                 print("没填雷神路径")
                 self.taskbar_msg("没填雷神路径","尝试设置一下\n自动暂停工具v2.0")
@@ -161,7 +165,7 @@ class TrayIcon(object):
         elif id == 1025:
             print("打开设置")
             self.taskbar_msg("打开设置","保存并关闭窗口以更新设置")
-            os.system(legod.configfile)
+            self.open_settings()
             self.legod.load()
             self.taskbar_msg("设置更新",'新的游戏列表为:%s'%",".join(self.legod.applist))
             logging.info("更新ini文件")
@@ -177,7 +181,25 @@ class TrayIcon(object):
             os._exit(0)
         else:
             print ("Unknown command -", id)
+
+    def open_settings(self):
+        """打开设置窗口：打包后使用同目录的 legodpause-Settings.exe，源码运行则调用 settingsView.py"""
+        base = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+        settings_exe = os.path.join(base, "legodpause-Settings.exe")
+        settings_script = os.path.join(base, "settingsView.py")
+        if os.path.isfile(settings_exe):
+            subprocess.call([settings_exe, self.legod.configPath])
+        elif os.path.isfile(settings_script):
+            subprocess.call([sys.executable, settings_script, self.legod.configPath])
+        else:
+            msg = "未找到设置程序(legodpause-Settings.exe 或 settingsView.py)"
+            print(msg)
+            logging.error(msg)
+            self.taskbar_msg("打开设置失败", msg)
+
     def taskbar_msg(self,title,msg):
+        if not getattr(self, "nid", None):
+            return
         # Taskbar icon
         nid =self.nid[4]
         win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY,
@@ -206,18 +228,18 @@ class TrayIcon(object):
                     sleep(1)
                 # TODO: 目前没找到更好的可以添加可点击消息框的方式，pywin32这个组件没找到方法。或许后续可以直接用新方式重构
                 # 虽然是组件叫win11toast，貌似也支持win10
-                res = toast('检测到游戏关闭 是否关闭加速？', '窗口消失后自动暂停', app_id = sys.argv[0], buttons=['暂停', '延迟 {} 秒'.format(self.legod.sec)])
-                if 'arguments' in res:
-                    select = res['arguments']
-                    if "暂停" in select:
-                        print('res', "暂停")
-                    elif "延迟" in select:
-                        sleep(self.legod.sec)
-                        # 这样处理每次延迟结束后，如果游戏仍然没开，都会提醒一下要不要关闭
-                        continue
-                else: 
-                    print(res[0].name)
-                    logging.error("选择异常：%s"%res[0].name)
+                # res = toast('检测到游戏关闭 是否关闭加速？', '窗口消失后自动暂停', app_id = sys.argv[0], buttons=['暂停', '延迟 {} 秒'.format(self.legod.sec)])
+                # if 'arguments' in res:
+                #     select = res['arguments']
+                #     if "暂停" in select:
+                #         print('res', "暂停")
+                #     elif "延迟" in select:
+                #         sleep(self.legod.sec)
+                #         # 这样处理每次延迟结束后，如果游戏仍然没开，都会提醒一下要不要关闭
+                #         continue
+                # else: 
+                #     print(res[0].name)
+                #     logging.error("选择异常：%s"%res[0].name)
                 if game is False:
                     try:
                         msg=self.legod.pause()

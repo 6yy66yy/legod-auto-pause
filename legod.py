@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 import json
 import os
+import re
 import configparser
 import loginView
 
@@ -73,11 +74,36 @@ class legod(object):
             return password
 
         password = self.doGenMD5(password)
-        self.conf.set("config", "md5", "1")
-        self.conf.set("config", "password", password)
-        self.conf.write(open(self.configPath, "w", encoding="utf_8"))
+        self.save_config_values({"md5": "1", "password": password})
         print("原密码已加密,已写入新的密码")
         return password
+
+    def save_config_values(self, values):
+        """逐行更新配置项，保留 config.ini 中的注释"""
+        with open(self.configPath, encoding="utf-8-sig") as f:
+            lines = f.readlines()
+        newline = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+        seen = set()
+        out = []
+        for line in lines:
+            match = re.match(r"^([ \t]*)([A-Za-z0-9_]+)([ \t]*=[ \t]*)(.*?)(\r?\n)?$", line)
+            if match and match.group(2) in values:
+                key = match.group(2)
+                seen.add(key)
+                out.append("%s%s%s%s%s" % (
+                    match.group(1), key, match.group(3), str(values[key]), match.group(5) or ""
+                ))
+            else:
+                out.append(line)
+        for key, value in values.items():
+            if key not in seen:
+                if out and not out[-1].endswith(("\n", "\r")):
+                    out[-1] += newline
+                out.append("%s = %s%s" % (key, value, newline))
+        with open(self.configPath, "w", encoding="utf-8", newline="") as f:
+            f.writelines(out)
+        for key, value in values.items():
+            self.conf.set("config", key, str(value))
 
     def doGenMD5(self, str):
         hl = hashlib.md5()
@@ -86,6 +112,21 @@ class legod(object):
         # 否则报错为：hl.update(str)    Unicode-objects must be encoded before hashing
         hl.update(str.encode(encoding="utf-8"))
         return hl.hexdigest()
+
+
+    def token_usable(self, token):
+        """启动时检查 token。只有接口明确返回未登录才算不可用。"""
+        try:
+            response = requests.post(
+                self.info_url,
+                data={"account_token": token, "lang": "zh_CN", "os_type": 4},
+                headers=self.header,
+                timeout=8,
+            )
+            msg = response.json()
+            return msg.get("code") != 400006 if isinstance(msg, dict) else True
+        except Exception:
+            return True
 
     def login(self, uname, password,getNewToken=False):
         """
@@ -99,7 +140,9 @@ class legod(object):
         print("配置文件中的token为：%s"%token)
         print("检测参数getNewToken的值为：%s,token的值为%s"%(getNewToken,token))
         if not getNewToken and token != "null" and token != "":
-            return True, token
+            if self.token_usable(token):
+                return True, token
+            print("配置里的 token 不可用，重新登录")
         # 配置里 md5=1 时 password 已是摘要，网页密码框要明文，这种不填
         plain = "" if str(self.md5) == "1" else (password or "")
         token = loginView.get_account_token(userName=uname, password=plain)
@@ -108,8 +151,7 @@ class legod(object):
             print("获取token失败，请在弹窗中登录后等待其自动关闭")
             return False, "获取token失败，请在弹窗中登录后等待其自动关闭"
 
-        self.conf.set("config", "account_token", token)
-        self.conf.write(open(self.configPath, "w", encoding="utf_8"))
+        self.save_config_values({"account_token": token})
         return True, token
         # if uname == "" or password == "":
         #     return False
@@ -160,25 +202,21 @@ class legod(object):
         bodyToSign["sign"] = self.doGenMD5(strToSign)
 
     def get_token(self, payload) -> tuple:
-        """获取并写入token到config.ini
+        """重新登录并写入token到config.ini
         Returns
         --------
         :class:`bool`
            True 登录成功 False  登录失败
         :class:`str`
-            登录成功返回成功msg，登录失败返回错误msg
+            登录成功返回新token，登录失败返回错误msg
         """
-        tmp_msg = ""
-        result = self.login(self.uname, self.password,True)
-        token = result[1]
-        if result[0]:
+        result = self.login(self.uname, self.password, True)
+        ok, token_or_err = result[0], result[1]
+        if ok:
             print("原token失效,已写入新的token")
-            tmp_msg = "原token失效,已写入新的token"
-            payload["account_token"] = token
-            return True, tmp_msg
-        else:
-            tmp_msg = token
-            return False, tmp_msg
+            payload["account_token"] = token_or_err
+            return True, token_or_err
+        return False, token_or_err
 
     def check_exsit(self):
         """
@@ -206,29 +244,33 @@ class legod(object):
             "lang": "zh_CN",
             "os_type": 4,
         }
-        for i in range(2):
-            r = requests.post(self.info_url, data=payload, headers=self.header)
-            msg = json.loads(r.text)
-            # code:400006  msg: '账号未登录'说明token失效，需要重新登录获取token
-            if msg["code"] == 400006:
-                result = self.get_token(payload)
-            elif msg["code"] == 0:
-                return True, msg["data"]
-                break
-            else:
-                return False, msg["msg"]
-                break
+        try:
+            for i in range(2):
+                r = requests.post(self.info_url, data=payload, headers=self.header, timeout=8)
+                msg = json.loads(r.text)
+                # code:400006  msg: '账号未登录'说明token失效，需要重新登录获取token
+                if msg.get("code") == 400006:
+                    ok, token_or_err = self.get_token(payload)
+                    if not ok:
+                        return False, token_or_err
+                    payload["account_token"] = token_or_err
+                elif msg.get("code") == 0:
+                    return True, msg["data"]
+                else:
+                    return False, msg.get("msg", "获取账号信息失败")
+            return False, "获取账号信息失败"
+        except Exception as e:
+            return False, "获取账号信息失败:%s" % e
 
     def check_stop_status(self) -> bool:
         """
         通过账号信息判断是否暂停
         0:正常,1:暂停
         """
-        status = self.get_account_info()[1]["pause_status_id"]
-        if status == 1:
-            return True
-        else:
+        ok, info = self.get_account_info()
+        if not ok or not isinstance(info, dict):
             return False
+        return info.get("pause_status_id") == 1
 
     def pause(self):
         """
@@ -256,34 +298,49 @@ class legod(object):
                 token == "" and (self.uname == "" or self.password == "")
             ):
                 print("没填用户名密码或者是token无效,获取新的token")
-                token = self.get_token(payload)
+                ok, token_or_err = self.get_token(payload)
+                if not ok:
+                    return token_or_err or "获取token失败"
+                token = token_or_err
+                payload["account_token"] = token
                 tmp_msg = "没填用户名密码或者是token无效,获取新的token"
-                # break
             # 检查是否暂停，如果暂停则不再暂停
             if self.check_stop_status():
                 tmp_msg = "已经暂停"
                 print(tmp_msg)
                 break
+            # 状态检查可能已经刷新并写入了新 token，暂停请求要用刷新后的
+            latest = self.conf.get("config", "account_token")
+            if latest and latest != token:
+                token = latest
+                payload["account_token"] = token
             # 请求暂停
-            response = requests.post(self.pause_url, data=payload, headers=self.header)
+            response = requests.post(self.pause_url, data=payload, headers=self.header, timeout=8)
             if response.status_code == 403:
                 try:
-                    token = self.login(self.uname, self.password)
-                except:
+                    ok, token_or_err = self.login(self.uname, self.password, True)
+                    if not ok:
+                        return token_or_err or "获取token失败"
+                    token = token_or_err
+                    payload["account_token"] = token
+                except Exception:
                     print("未知错误，可能是请求频繁或者是网址更新")
                     tmp_msg = "未知错误，可能是请求频繁或者是网址更新"
+                    break
                 continue
             msg = json.loads(response.text)
-            print("暂停结果：", msg["msg"])
-            if msg["code"] != 400006:
-                tmp_msg = msg["msg"]
+            print("暂停结果：", msg.get("msg", ""))
+            if msg.get("code") != 400006:
+                tmp_msg = msg.get("msg", "暂停请求完成")
                 return tmp_msg
             else:
-                result = self.get_token(payload)
-                result, tmp_msg = result[0], result[1]
+                ok, token_or_err = self.get_token(payload)
                 # 获取token失败直接退出
-                if not result:
+                if not ok:
+                    tmp_msg = token_or_err
                     break
+                token = token_or_err
+                payload["account_token"] = token
         return tmp_msg
 
     def load(self):
