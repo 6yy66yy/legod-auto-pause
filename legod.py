@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 
 class legod(object):
     def __init__(self, first, filedir="None"):
-        self.version = "v2.2.3"
+        self.version = "v2.3.0"
         self.pause_url = "https://webapi.leigod.com/api/user/pause"
         self.info_url = "https://webapi.leigod.com/api/user/info"
         self.key = "5C5A639C20665313622F51E93E3F2783"
