@@ -14,7 +14,9 @@
 
 1. 源码只是放上来看看，想要程序去[**release**](https://github.com/6yy66yy/legod-auto-pause/releases)里面下载zip（只提供exe文件）
 
-2. 下载后先用记事本打开config.ini配置一下用户名和密码，其他配置项可选，注释很清楚
+2. 下载后运行 `legodpause-NonCommand.exe`（托盘主程序），右键托盘图标点「设置」即可修改配置；也可以直接用记事本编辑 config.ini，注释很清楚。
+   登录在网页窗口里完成：配置里填了用户名/密码会自动填入登录框，也可以手动登录或直接在设置里填 `account_token`，不强制保存密码。
+   `legodpause-Settings.exe` 是设置窗口（由托盘自动调起），`legodpause-CommandLine.exe` 是命令行版。
 
 ```config
 [config]
@@ -41,11 +43,10 @@ account_token =
 
 3. token的优先级大于用户名密码，所以不填账户密码只填token也是可以用的
 
-4. token会过期，如果填入用户名密码会自动获取新的token
+4. token会过期，失效时会自动弹出官网登录窗口重新获取；也可以手动登录或填入新的token
 
 ## 二、目前已知bug：
 
-+ 更新完token会导致config.ini的注释消失
 + 如果删除config.ini的内容并不会自动恢复，请重新下载
 
 ## 三、免责

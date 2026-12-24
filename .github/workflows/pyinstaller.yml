@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
@@ -25,10 +25,12 @@ jobs:
         run: |
           pyinstaller -F .\legod.py -i .\legod.ico -n legodpause-CommandLine
           pyinstaller -F -w .\TrayIcon.py -i .\legod.ico -n legodpause-NonCommand
+          pyinstaller -F -w .\settingsView.py -i .\legod.ico -n legodpause-Settings
       - name: Move exe to parent directory
         run: |
           cp ./dist/legodpause-CommandLine.exe .
           cp ./dist/legodpause-NonCommand.exe .
+          cp ./dist/legodpause-Settings.exe .
       - name: Pack release files
         uses: actions/upload-artifact@v4
         with: 
@@ -36,6 +38,7 @@ jobs:
           path: |
             ./legodpause-CommandLine.exe
             ./legodpause-NonCommand.exe
+            ./legodpause-Settings.exe
             ./config.ini
             ./legod.ico
 
